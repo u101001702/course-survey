@@ -290,7 +290,7 @@ function done(before) {
 
 (async () => {
   try {
-    form = await call({}, '?' + new URLSearchParams({ c: code, t: phase }));
+    form = await call({}, '?' + new URLSearchParams({ course: code, phase }));
     const d = readDraft() || {};
     state = { id: d.id || newId(), name: d.name || '', answers: {} };
     form.questions.forEach(q => { // 題目改過的話，只留下還對得上的草稿
