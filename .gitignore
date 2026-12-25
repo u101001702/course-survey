@@ -1,0 +1,4 @@
+# 公開 repo 只放填答頁，其他檔案一律不上傳
+*
+!.gitignore
+!index.html

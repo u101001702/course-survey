@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>課程問卷</title>
+<style>
+:root{--main:#1f4f8f;--main-soft:#e4ecf6;--ink:#1c2733;--sub:#566372;--line:#cfd7e0;--bg:#f4f6f8;--card:#fff;--warn:#b3261e;--before:#8a6d1f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;line-height:1.35;margin:4px 0}
+h2{font-size:1.15rem;line-height:1.45;margin:0 0 4px}
+p{margin:0 0 8px}
+.sub{color:var(--sub);font-size:.94rem}
+.phase{display:inline-block;background:var(--main);color:#fff;border-radius:4px;padding:1px 10px;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px 16px;margin-top:16px}
+.card.miss{border-color:var(--warn)}
+.miss-note{color:var(--warn);font-weight:600;margin:8px 0 0}
+.req{color:var(--warn)}
+input[type=text],textarea{width:100%;font:inherit;color:inherit;background:#fff;border:1px solid #8995a3;border-radius:6px;padding:10px 12px}
+textarea{min-height:110px;resize:vertical}
+.opt{display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;margin-top:8px;cursor:pointer}
+.opt:has(input:checked){border-color:var(--main);background:var(--main-soft)}
+.opt input{width:20px;height:20px;accent-color:var(--main);flex:none;margin:0}
+:focus-visible{outline:3px solid #f0a020;outline-offset:2px}
+svg.radar{display:block;width:100%;max-width:460px;margin:4px auto;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+svg.radar.view{cursor:default}
+.scale{display:flex;justify-content:space-between;gap:12px;color:var(--sub);font-size:.88rem}
+.axis{border-top:1px solid var(--line);padding:12px 0}
+.axis:last-of-type{padding-bottom:0}
+.axis b{display:block}
+.axis .val{float:right;color:var(--main);font-weight:600;font-size:.94rem}
+.axis.miss b{color:var(--warn)}
+.nums{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:8px}
+.nums label{position:relative}
+.nums input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.nums span{display:block;text-align:center;line-height:42px;border:1px solid #8995a3;border-radius:6px;font-weight:600}
+.nums input:checked+span{background:var(--main);border-color:var(--main);color:#fff}
+.nums input:focus-visible+span{outline:3px solid #f0a020;outline-offset:2px}
+button{width:100%;font:inherit;font-weight:600;color:#fff;background:var(--main);border:0;border-radius:8px;padding:14px;margin-top:20px;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+#msg{color:var(--warn);font-weight:600;margin-top:12px}
+.key{display:flex;gap:20px;justify-content:center;font-size:.94rem}
+.key i{display:inline-block;width:24px;border-top:3px solid var(--main);vertical-align:middle;margin-right:6px}
+.key .b i{border-top:3px dashed var(--before)}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+td,th{padding:8px 6px;border-top:1px solid var(--line);text-align:center;font-variant-numeric:tabular-nums}
+td:first-child,th:first-child{text-align:left}
+</style>
+</head>
+<body>
+<main id="app"><p class="sub" style="padding-top:30vh;text-align:center">問卷載入中…</p></main>
+<script>
+// 部署 Apps Script 後，把網頁應用程式網址貼在這裡
+const DEPLOYED_API = '';
+// 只有在自己電腦上測試時才連本機假後端
+const API = ['localhost', '127.0.0.1'].includes(location.hostname) ? '/api' : DEPLOYED_API;
+
+const params = new URLSearchParams(location.search);
+const code = params.get('c') || '', phase = params.get('t') || '';
+const app = document.getElementById('app');
+const draftKey = 'course-survey:' + code + ':' + phase;
+let form, state;
+
+/* ---------- 小工具 ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, '');
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter(k => k != null));
+  return el;
+}
+function s(tag, attrs, text) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  if (text != null) el.textContent = text;
+  return el;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function newId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+}
+function saveDraft() { try { localStorage.setItem(draftKey, JSON.stringify(state)); } catch (e) {} }
+function readDraft() { try { return JSON.parse(localStorage.getItem(draftKey)); } catch (e) { return null; } }
+function clearDraft() { try { localStorage.removeItem(draftKey); } catch (e) {} }
+
+/** 全班同時送出時後端可能塞車，自動錯開重試；同一個提交編號不會重複寫入 */
+async function call(options, query, onRetry) {
+  if (!API) throw Error('問卷還沒接上後端，請跟老師說。');
+  for (let i = 0; ; i++) {
+    let res = null;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
+    try {
+      res = await (await fetch(API + (query || ''), { ...options, signal: ctl.signal })).json();
+    } catch (e) { /* 斷線或逾時，往下重試 */ }
+    clearTimeout(timer);
+    if (res && res.ok) return res;
+    if (res && !res.retry) throw Error(res.error);
+    if (i >= 5) throw Error('連線不穩，沒有送達。你填的內容還在，請確認網路後再按一次。');
+    if (onRetry) onRetry();
+    await wait(1000 * 2 ** i * (0.5 + Math.random()));
+  }
+}
+
+/* ---------- 雷達圖 ---------- */
+const CX = 200, CY = 165, R = 112, R0 = 17; // 0 分不畫在正中心，每個面向的 0 才點得到
+const radius = v => R0 + (R - R0) * v / form.maxScore;
+function point(i, n, r) {
+  const a = -Math.PI / 2 + 2 * Math.PI * i / n;
+  return [CX + r * Math.cos(a), CY + r * Math.sin(a)];
+}
+const path = pts => pts.map(p => p.map(x => x.toFixed(1)).join(',')).join(' ');
+
+function drawRadar(svg, axes, layers) {
+  const n = axes.length;
+  svg.replaceChildren();
+  for (let v = 0; v <= form.maxScore; v++)
+    svg.append(s('polygon', { points: path(axes.map((_, i) => point(i, n, radius(v)))), fill: 'none', stroke: v === form.maxScore ? '#8995a3' : '#cfd7e0' }));
+  axes.forEach((q, i) => {
+    const [x1, y1] = point(i, n, R0), [x2, y2] = point(i, n, R), [tx, ty] = point(i, n, R + 16);
+    svg.append(s('line', { x1, y1, x2, y2, stroke: '#cfd7e0' }));
+    const cos = (tx - CX) / (R + 16);
+    svg.append(s('text', { x: tx, y: ty + 5, 'font-size': 14, 'font-weight': 600, fill: '#1c2733', 'text-anchor': cos > .2 ? 'start' : cos < -.2 ? 'end' : 'middle' }, q.axis));
+  });
+  for (const { values, color, dash } of layers) {
+    const pts = axes.map((q, i) => Number.isInteger(values[q.id]) ? point(i, n, radius(values[q.id])) : null);
+    if (pts.every(Boolean)) svg.append(s('polygon', { points: path(pts), fill: color, 'fill-opacity': dash ? .08 : .2, stroke: 'none' }));
+    pts.forEach((p, i) => { // 相鄰兩個都有分數才連線，沒填的不會被畫成 0 分
+      const q = pts[(i + 1) % n];
+      if (p && q) svg.append(s('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: color, 'stroke-width': 2.5, 'stroke-linecap': 'round', ...(dash && { 'stroke-dasharray': '6 5' }) }));
+    });
+    pts.forEach(p => p && svg.append(s('circle', { cx: p[0], cy: p[1], r: dash ? 4 : 6, fill: color, stroke: '#fff', 'stroke-width': 1.5 })));
+  }
+  for (let v = 0; v <= form.maxScore; v++) // 刻度數字放在第一條軸旁邊
+    svg.append(s('text', { x: CX + 9, y: CY - radius(v) + 4, 'font-size': 11, fill: '#566372', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, v));
+}
+function newSvg(label, view) {
+  return s('svg', { viewBox: '0 0 400 325', class: 'radar' + (view ? ' view' : ''), role: 'img', 'aria-label': label });
+}
+/** 點擊位置 → 最近的面向與分數 */
+function hit(svg, ev, n) {
+  const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  const dx = p.x - CX, dy = p.y - CY, d = Math.hypot(dx, dy);
+  if (d < R0 * .4 || d > R + 14) return null; // 正中心分不出是哪個面向；圈外是文字
+  const step = 2 * Math.PI / n;
+  const i = ((Math.round((Math.atan2(dy, dx) + Math.PI / 2) / step) % n) + n) % n;
+  const along = d * Math.cos(Math.atan2(dy, dx) + Math.PI / 2 - i * step);
+  const v = Math.round((along - R0) / (R - R0) * form.maxScore);
+  return { i, v: Math.max(0, Math.min(form.maxScore, v)) };
+}
+
+function radarCard(title, axes) {
+  const svg = newSvg(title + '雷達圖，也可以用下方按鈕評分');
+  const labels = (axes.find(q => q.options.length) || { options: [] }).options;
+  const rows = {};
+  const refresh = () => {
+    drawRadar(svg, axes, [{ values: state.answers, color: '#1f4f8f' }]);
+    axes.forEach(q => {
+      const v = state.answers[q.id], row = rows[q.id];
+      row.querySelector('.val').textContent = Number.isInteger(v) ? (labels[v] || v + ' 分') : '還沒評分';
+      row.querySelectorAll('input').forEach(r => { r.checked = +r.value === v; });
+      if (Number.isInteger(v)) row.classList.remove('miss');
+    });
+  };
+  const set = (q, v) => { state.answers[q.id] = v; changed(card, axes); refresh(); };
+  svg.addEventListener('click', ev => { const t = hit(svg, ev, axes.length); if (t) set(axes[t.i], t.v); });
+  const card = h('section', { class: 'card' },
+    h('h2', {}, title),
+    h('p', { class: 'sub' }, '直接點圖上的位置評分，越外圈分數越高。不好點的話用下面的數字，兩邊會同步。'),
+    svg,
+    labels.length ? h('p', { class: 'scale' }, h('span', {}, labels[0]), h('span', {}, labels[labels.length - 1])) : null,
+    axes.map(q => rows[q.id] = h('div', { class: 'axis', 'data-q': q.id, role: 'radiogroup', 'aria-label': q.axis + '：' + q.text },
+      h('span', { class: 'val' }),
+      h('b', {}, q.axis, q.required ? null : '（選填）'),
+      h('span', { class: 'sub' }, q.text),
+      h('div', { class: 'nums' }, Array.from({ length: form.maxScore + 1 }, (_, v) =>
+        h('label', {}, h('input', { type: 'radio', name: 'q-' + q.id, value: v, 'aria-label': labels[v] || v + ' 分', onchange: () => set(q, v) }), h('span', {}, String(v))))))));
+  refresh();
+  return card;
+}
+
+/* ---------- 一般題型 ---------- */
+function plainCard(q) {
+  const title = h('h2', { id: 'h-' + q.id }, q.text, q.required ? h('span', { class: 'req', 'aria-label': '必填' }, ' *') : h('span', { class: 'sub' }, '（選填）'));
+  const card = h('section', { class: 'card', 'data-q': q.id }, title);
+  const put = v => { state.answers[q.id] = v; changed(card, [q]); };
+  if (q.type === '單選' || q.type === '複選') {
+    const multi = q.type === '複選', cur = state.answers[q.id];
+    const box = h('div', { role: multi ? 'group' : 'radiogroup', 'aria-labelledby': 'h-' + q.id }, q.options.map(o =>
+      h('label', { class: 'opt' }, h('input', {
+        type: multi ? 'checkbox' : 'radio', name: 'q-' + q.id, value: o,
+        checked: multi ? (cur || []).includes(o) : cur === o,
+        onchange: () => put(multi ? [...box.querySelectorAll('input:checked')].map(x => x.value) : o)
+      }), o)));
+    card.append(box);
+  } else {
+    const input = h(q.type === '長答' ? 'textarea' : 'input', { type: q.type === '長答' ? null : 'text', maxlength: 2000, 'aria-labelledby': 'h-' + q.id, oninput: () => put(input.value) });
+    input.value = state.answers[q.id] || '';
+    card.append(input);
+  }
+  return card;
+}
+
+const filled = q => { const v = state.answers[q.id]; return Array.isArray(v) ? v.length > 0 : typeof v === 'number' || !!String(v || '').trim(); };
+function changed(card, qs) {
+  saveDraft();
+  if (card.classList.contains('miss') && qs.every(q => !q.required || filled(q))) unmark(card);
+}
+function unmark(card) { card.classList.remove('miss'); card.querySelector('.miss-note')?.remove(); }
+function mark(card, text) {
+  if (!card.classList.contains('miss')) { card.classList.add('miss'); card.append(h('p', { class: 'miss-note' }, text)); }
+}
+
+/* ---------- 頁面 ---------- */
+const phaseName = () => phase === 'pre' ? '課前' : '課後';
+function render() {
+  document.title = form.course.name + '｜' + phaseName() + '問卷';
+  const name = h('input', { type: 'text', id: 'name', maxlength: 40, autocomplete: 'name', oninput: () => { state.name = name.value; saveDraft(); if (name.value.trim()) unmark(nameCard); } });
+  name.value = state.name;
+  const nameCard = h('section', { class: 'card' },
+    h('h2', {}, h('label', { for: 'name' }, '姓名', h('span', { class: 'req' }, ' *'))),
+    h('p', { class: 'sub' }, '課前和課後請寫一樣的名字，才能對照你的進步。班上有人同名的話，後面加上單位。'),
+    name);
+  const cards = [], radars = {};
+  form.questions.forEach(q => {
+    if (q.type !== '雷達') return cards.push(() => plainCard(q));
+    if (!radars[q.radar]) { const axes = radars[q.radar] = []; cards.push(() => radarCard(q.radar, axes)); }
+    radars[q.radar].push(q);
+  });
+  const msg = h('div', { id: 'msg', role: 'alert' });
+  const btn = h('button', { type: 'button', onclick: () => send(btn, msg, nameCard) }, '送出');
+  app.replaceChildren(
+    h('header', {}, h('span', { class: 'phase' }, phaseName() + '問卷'), h('h1', {}, form.course.name),
+      h('p', { class: 'sub' }, '課程日期：' + form.course.date),
+      h('p', { class: 'sub' }, '姓名只用來對照你課前、課後的回答，結果供老師改進課程。沒有對錯，照現在的感覺填就好。')),
+    nameCard, ...cards.map(f => f()), msg, btn);
+}
+
+async function send(btn, msg, nameCard) {
+  msg.textContent = '';
+  if (!state.name.trim()) mark(nameCard, '請填寫姓名');
+  form.questions.forEach(q => {
+    if (!q.required || filled(q)) return;
+    const el = [...app.querySelectorAll('[data-q]')].find(x => x.dataset.q === q.id);
+    if (el.classList.contains('axis')) { el.classList.add('miss'); mark(el.closest('.card'), '紅色的面向還沒評分'); }
+    else mark(el, '這題還沒填');
+  });
+  const first = app.querySelector('.card.miss');
+  if (first) {
+    msg.textContent = '還有必填的題目沒填，已經用紅框標出來。';
+    (first.querySelector('.axis.miss') || first).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  btn.disabled = true; btn.textContent = '送出中…';
+  try {
+    const res = await call({ method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ id: state.id, c: code, t: phase, name: state.name, answers: state.answers }) },
+      '', () => { btn.textContent = '同時送出的人比較多，排隊中，請不要關掉…'; });
+    clearDraft();
+    done(res.before);
+  } catch (e) {
+    msg.textContent = e.message;
+    btn.disabled = false; btn.textContent = '再送一次';
+  }
+}
+
+function done(before) {
+  const kids = [h('h1', {}, '收到了，謝謝你！'), h('p', { class: 'sub' }, form.course.name + '｜' + phaseName() + '問卷')];
+  if (phase === 'post' && before) {
+    const axes = form.questions.filter(q => q.type === '雷達' && Number.isInteger(before[q.id]) && Number.isInteger(state.answers[q.id]));
+    if (axes.length) {
+      const svg = newSvg('課前與課後比較', true);
+      if (axes.length >= 3) drawRadar(svg, axes, [{ values: before, color: '#8a6d1f', dash: true }, { values: state.answers, color: '#1f4f8f' }]);
+      kids.push(h('section', { class: 'card' }, h('h2', {}, '你的課前、課後比較'),
+        axes.length >= 3 ? svg : null,
+        h('p', { class: 'key' }, h('span', { class: 'b' }, h('i'), '課前'), h('span', {}, h('i'), '課後')),
+        h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '面向'), h('th', {}, '課前'), h('th', {}, '課後'))),
+          h('tbody', {}, axes.map(q => h('tr', {}, h('td', {}, q.axis), h('td', {}, String(before[q.id])), h('td', {}, String(state.answers[q.id]))))))));
+    }
+  } else if (phase === 'post') {
+    kids.push(h('section', { class: 'card' }, h('p', {}, '沒有找到「' + state.name.trim() + '」的課前問卷，所以這裡不能顯示比較圖。課後問卷已經收到，不用重填。'), h('p', { class: 'sub' }, '如果你課前有填，可能是名字寫法不同，跟老師說一聲就可以。')));
+  }
+  app.replaceChildren(...kids);
+  scrollTo(0, 0);
+}
+
+(async () => {
+  try {
+    form = await call({}, '?' + new URLSearchParams({ c: code, t: phase }));
+    const d = readDraft() || {};
+    state = { id: d.id || newId(), name: d.name || '', answers: {} };
+    form.questions.forEach(q => { // 題目改過的話，只留下還對得上的草稿
+      const v = (d.answers || {})[q.id];
+      const ok = q.type === '雷達' ? Number.isInteger(v) && v >= 0 && v <= form.maxScore
+        : q.type === '單選' ? q.options.includes(v)
+        : q.type === '複選' ? Array.isArray(v) && v.every(x => q.options.includes(x)) : typeof v === 'string';
+      if (ok) state.answers[q.id] = v;
+    });
+    render();
+  } catch (e) {
+    app.replaceChildren(h('h1', {}, '問卷打不開'), h('p', {}, e.message));
+  }
+})();
+</script>
+<script data-goatcounter="https://tzwayne.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
