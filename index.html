@@ -100,7 +100,7 @@ async function call(options, query, onRetry) {
     } catch (e) { /* 斷線或逾時，往下重試 */ }
     clearTimeout(timer);
     if (res && res.ok) return res;
-    if (res && !res.retry) throw Error(res.error);
+    if (res && !res.retry) throw Object.assign(Error(res.error), { title: res.title });
     if (i >= 5) throw Error('連線不穩，沒有送達。你填的內容還在，請確認網路後再按一次。');
     if (onRetry) onRetry();
     await wait(1000 * 2 ** i * (0.5 + Math.random()));
@@ -236,7 +236,7 @@ function render() {
   const btn = h('button', { type: 'button', onclick: () => send(btn, msg, nameCard) }, '送出');
   app.replaceChildren(
     h('header', {}, h('span', { class: 'phase' }, phaseName() + '問卷'), h('h1', {}, form.course.name),
-      h('p', { class: 'sub' }, '課程日期：' + form.course.date),
+      h('p', { class: 'sub' }, '課程日期：' + form.course.date + (form.closeText ? '｜' + form.closeText : '')),
       h('p', { class: 'sub' }, '姓名只用來對照你課前、課後的回答，結果供老師改進課程。沒有對錯，照現在的感覺填就好。')),
     nameCard, ...cards.map(f => f()), msg, btn);
 }
@@ -302,7 +302,7 @@ function done(before) {
     });
     render();
   } catch (e) {
-    app.replaceChildren(h('h1', {}, '問卷打不開'), h('p', {}, e.message));
+    app.replaceChildren(h('h1', {}, e.title || '問卷打不開'), h('p', {}, e.message));
   }
 })();
 </script>

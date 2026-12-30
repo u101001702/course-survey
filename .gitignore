@@ -1,4 +1,5 @@
-# 公開 repo 只放填答頁，其他檔案一律不上傳
+# 公開 repo 只放填答頁和 QR code 頁，其他檔案一律不上傳
 *
 !.gitignore
 !index.html
+!qr.html
